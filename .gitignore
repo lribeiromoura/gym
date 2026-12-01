@@ -2,6 +2,8 @@
 /node_modules
 /.pnp
 .pnp.js
+/agents
+/.agents
 
 # next.js
 /.next/
@@ -20,7 +22,9 @@ yarn-debug.log*
 yarn-error.log*
 
 # local env files
+.env
 .env*.local
+!.env.example
 
 # typescript
 *.tsbuildinfo
@@ -29,3 +33,6 @@ next-env.d.ts
 # local docs / ui-study
 /docs
 docs/
+
+# local agent skills
+.agents/

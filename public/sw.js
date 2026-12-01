@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ironpulse-pwa-v3';
+const CACHE_NAME = 'ironpulse-pwa-v4';
 const PRECACHE_URLS = [
   '/',
   '/manifest.json',
@@ -38,8 +38,14 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
-  // Não intercepta APIs nem requisições de origens externas
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  // Não intercepta APIs nem requisições de origens externas / bypass explícito para /api/, /api/auth/, /api/sync/, /api/photos/
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/api/auth/') ||
+    url.pathname.startsWith('/api/sync/') ||
+    url.pathname.startsWith('/api/photos/')
+  ) {
     return;
   }
 
@@ -47,11 +53,14 @@ self.addEventListener('fetch', (event) => {
     fetch(event.request)
       .then((networkResponse) => {
         if (networkResponse && networkResponse.ok) {
-          const clone = networkResponse.clone();
-          caches
-            .open(CACHE_NAME)
-            .then((cache) => cache.put(event.request, clone))
-            .catch(() => {});
+          const cacheControl = networkResponse.headers.get('Cache-Control') || '';
+          if (!cacheControl.includes('no-store') && !cacheControl.includes('private')) {
+            const clone = networkResponse.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(event.request, clone))
+              .catch(() => {});
+          }
         }
         return networkResponse;
       })
@@ -110,6 +119,22 @@ self.addEventListener('message', (event) => {
         notifications.forEach((n) => n.close());
       })
       .catch(() => {});
+  } else if (data.type === 'CLEAR_PRIVATE_CACHES') {
+    event.waitUntil(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const requests = await cache.keys();
+        const precacheSet = new Set(
+          PRECACHE_URLS.map((u) => new URL(u, self.location.origin).toString())
+        );
+        await Promise.all(
+          requests.map((req) => {
+            if (!precacheSet.has(req.url)) {
+              return cache.delete(req);
+            }
+          })
+        );
+      })
+    );
   }
 });
 

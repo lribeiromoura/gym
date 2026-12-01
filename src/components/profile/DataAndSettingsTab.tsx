@@ -5,7 +5,11 @@ import {
   AlertTriangle,
   Bell,
   CheckCircle2,
+  Cloud,
   Download,
+  HardDrive,
+  LogIn,
+  LogOut,
   RotateCcw,
   Settings,
   ShieldCheck,
@@ -17,13 +21,18 @@ import {
 import { toast } from 'sonner';
 import { useWorkoutStore } from '@/store/useWorkoutStore';
 import { useNutritionStore } from '@/store/useNutritionStore';
+import { useAuthSyncStore } from '@/store/useAuthSyncStore';
 import { INITIAL_EXERCISES } from '@/data/initial-data';
 import {
   BackupFile,
   createBackup,
   parseBackup,
+  resolvePhotosForBackupExport,
   shareOrDownloadBackup,
 } from '@/lib/backup';
+import { AccountSecuritySection } from '@/components/auth/AccountSecuritySection';
+import { AuthDialog } from '@/components/auth/AuthDialog';
+import { SyncStatusIndicator } from '@/components/auth/SyncStatusIndicator';
 import { exportWorkoutsToCSV } from '@/lib/calculations';
 import { DEFAULT_AI_REPORT_PROMPT } from '@/lib/ai-report';
 import {
@@ -86,15 +95,31 @@ export function DataAndSettingsTab({
   const clearAllData = useWorkoutStore((s) => s.clearAllData);
   const markBackupDone = useWorkoutStore((s) => s.markBackupDone);
 
+  const authMode = useAuthSyncStore((s) => s.mode);
+  const cachedUser = useAuthSyncStore((s) => s.cachedUser);
+  const syncStatus = useAuthSyncStore((s) => s.syncStatus);
+  const pendingOps = useAuthSyncStore((s) => s.pendingOps);
+  const pendingPhotos = useAuthSyncStore((s) => s.pendingPhotos);
+  const lastSyncedAt = useAuthSyncStore((s) => s.lastSyncedAt);
+  const lastError = useAuthSyncStore((s) => s.lastError);
+  const sessionExpired = useAuthSyncStore((s) => s.sessionExpired);
+  const handleAuthenticated = useAuthSyncStore((s) => s.handleAuthenticated);
+  const syncNow = useAuthSyncStore((s) => s.syncNow);
+  const logout = useAuthSyncStore((s) => s.logout);
+
   const [includePhotosInBackup, setIncludePhotosInBackup] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [notifStatus, setNotifStatus] = useState<
     NotificationPermission | 'unsupported'
   >('default');
   const [notifMessage, setNotifMessage] = useState<string | null>(null);
 
   const restoreInputRef = useRef<HTMLInputElement>(null);
+  const pendingSyncCount = pendingOps.length + pendingPhotos.length;
 
   useEffect(() => {
     setNotifStatus(getNotificationPermissionState());
@@ -151,6 +176,9 @@ export function DataAndSettingsTab({
       const nutritionBackup = useNutritionStore
         .getState()
         .getNutritionBackupData();
+      const photosForExport = includePhotosInBackup
+        ? await resolvePhotosForBackupExport(progressPhotos)
+        : [];
       const file = createBackup(
         {
           exercises,
@@ -158,7 +186,7 @@ export function DataAndSettingsTab({
           routines,
           workoutHistory,
           measurements,
-          progressPhotos,
+          progressPhotos: photosForExport,
           settings,
           nutrition: nutritionBackup,
         },
@@ -215,8 +243,107 @@ export function DataAndSettingsTab({
     toast.success('Todos os dados foram zerados.');
   };
 
+  const handleConfirmLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await logout();
+      setConfirmLogoutOpen(false);
+      toast.success('Sessão encerrada e dados privados removidos deste aparelho.');
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      {/* Conta & Sincronização em Nuvem */}
+      <Card className="md:col-span-2">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="flex items-center gap-2">
+              {authMode === 'authenticated' ? (
+                <Cloud className="size-4 text-primary shrink-0" />
+              ) : (
+                <HardDrive className="size-4 text-muted-foreground shrink-0" />
+              )}
+              Conta &amp; Sincronização em Nuvem
+            </span>
+            <Badge variant={authMode === 'authenticated' ? 'default' : 'secondary'}>
+              {authMode === 'authenticated' ? 'Conectado' : 'Modo local'}
+            </Badge>
+          </CardTitle>
+          <CardDescription className="leading-relaxed">
+            {authMode === 'authenticated' && cachedUser
+              ? `Conectado como ${cachedUser.name} (${cachedUser.email}). Seus treinos, medidas, fotos privadas e nutrição são sincronizados entre seus aparelhos.`
+              : 'Você está usando o IronPulse sem cadastro (dados salvos apenas neste dispositivo). Crie uma conta ou entre a qualquer momento para migrar seus dados para a nuvem.'}
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="space-y-4">
+          {authMode === 'authenticated' ? (
+            <>
+              <SyncStatusIndicator
+                mode={authMode}
+                status={syncStatus}
+                pendingCount={pendingSyncCount}
+                lastSyncedAt={lastSyncedAt}
+                lastError={lastError}
+                onSyncNow={() => void syncNow()}
+                onOpenAuth={() => setAuthDialogOpen(true)}
+              />
+
+              <Separator />
+
+              <AccountSecuritySection />
+
+              <Separator />
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">
+                  Ao sair, os dados privados da conta são limpos deste navegador
+                  sem apagar o histórico na nuvem.
+                </p>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={isLoggingOut}
+                  onClick={() => {
+                    if (pendingSyncCount > 0) {
+                      setConfirmLogoutOpen(true);
+                    } else {
+                      void handleConfirmLogout();
+                    }
+                  }}
+                  className="min-h-11 shrink-0"
+                >
+                  <LogOut className="size-4" />
+                  {isLoggingOut ? 'Saindo...' : 'Sair da conta'}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 p-4">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-foreground">
+                  Sincronize seus treinos e nutrição na nuvem
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Ao entrar ou criar uma conta, o assistente oferece migração
+                  segura de tudo que já está salvo neste aparelho.
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={() => setAuthDialogOpen(true)}
+                className="min-h-11 shrink-0"
+              >
+                <LogIn className="size-4" /> Entrar ou criar conta
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Backup & Restauração */}
       <Card className="md:col-span-2">
         <CardHeader className="pb-3">
@@ -668,6 +795,28 @@ export function DataAndSettingsTab({
         cancelLabel="Cancelar"
         variant="destructive"
         onConfirm={handleConfirmResetAll}
+      />
+
+      <ConfirmDialog
+        open={confirmLogoutOpen}
+        onOpenChange={setConfirmLogoutOpen}
+        title="Sair com alterações pendentes?"
+        description={`Você possui ${pendingSyncCount} alteração(ões) ainda não sincronizada(s) com a nuvem. Se sair agora, essas alterações pendentes serão descartadas deste aparelho.`}
+        confirmLabel="Sair mesmo assim"
+        cancelLabel="Cancelar e sincronizar"
+        variant="destructive"
+        onConfirm={() => void handleConfirmLogout()}
+      />
+
+      <AuthDialog
+        open={authDialogOpen}
+        onOpenChange={setAuthDialogOpen}
+        reason={sessionExpired ? 'reauthenticate' : 'upgrade_local'}
+        defaultEmail={cachedUser?.email}
+        onAuthenticated={async (user) => {
+          setAuthDialogOpen(false);
+          await handleAuthenticated(user);
+        }}
       />
     </div>
   );

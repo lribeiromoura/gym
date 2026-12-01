@@ -466,6 +466,49 @@ export function mergeById<T extends { id: string }>(current: T[], incoming: T[])
   return result;
 }
 
+/**
+ * Converte fotos sincronizadas na nuvem (`/api/photos/<id>`) em `dataUrl` inline
+ * para inclusão em backups JSON portáteis (FR-012), mantendo fotos locais `data:` intactas.
+ */
+export async function resolvePhotosForBackupExport(
+  photos: ProgressPhoto[]
+): Promise<ProgressPhoto[]> {
+  if (typeof window === 'undefined' || photos.length === 0) {
+    return photos;
+  }
+
+  const resolved: ProgressPhoto[] = [];
+  for (const photo of photos) {
+    if (!photo.dataUrl || photo.dataUrl.startsWith('data:')) {
+      resolved.push(photo);
+      continue;
+    }
+    try {
+      const res = await fetch(photo.dataUrl, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        resolved.push(photo);
+        continue;
+      }
+      const blob = await res.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Falha ao ler foto para backup.'));
+        reader.onload = () =>
+          resolve(typeof reader.result === 'string' ? reader.result : photo.dataUrl);
+        reader.readAsDataURL(blob);
+      });
+      resolved.push({ ...photo, dataUrl });
+    } catch {
+      resolved.push(photo);
+    }
+  }
+  return resolved;
+}
+
 /** Compartilha o arquivo (iOS/Android) ou faz download (desktop). */
 export async function shareOrDownloadBackup(file: BackupFile): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const name = backupFileName(new Date(file.exportedAt));

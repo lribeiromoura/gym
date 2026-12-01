@@ -4,52 +4,13 @@ import React, { useRef, useState } from 'react';
 import { AlertTriangle, Camera, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useWorkoutStore } from '@/store/useWorkoutStore';
+import { useAuthSyncStore } from '@/store/useAuthSyncStore';
 import { formatWeightWithUnit } from '@/lib/calculations';
+import { compressProgressPhotoFile } from '@/lib/image-compression';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-
-function compressImageFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Falha ao ler imagem.'));
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') {
-        reject(new Error('Formato de imagem inválido.'));
-        return;
-      }
-      const img = new Image();
-      img.onerror = () => reject(new Error('Arquivo não é uma imagem válida.'));
-      img.onload = () => {
-        const MAX_EDGE = 960;
-        let { width, height } = img;
-        if (width > MAX_EDGE || height > MAX_EDGE) {
-          if (width >= height) {
-            height = Math.round((height * MAX_EDGE) / width);
-            width = MAX_EDGE;
-          } else {
-            width = Math.round((width * MAX_EDGE) / height);
-            height = MAX_EDGE;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(reader.result as string);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressed = canvas.toDataURL('image/jpeg', 0.78);
-        resolve(compressed);
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 export function ProgressPhotosTab() {
   const progressPhotos = useWorkoutStore((s) => s.progressPhotos);
@@ -57,8 +18,10 @@ export function ProgressPhotosTab() {
   const settings = useWorkoutStore((s) => s.settings);
   const addProgressPhoto = useWorkoutStore((s) => s.addProgressPhoto);
   const deleteProgressPhoto = useWorkoutStore((s) => s.deleteProgressPhoto);
+  const authMode = useAuthSyncStore((s) => s.mode);
 
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -70,44 +33,62 @@ export function ProgressPhotosTab() {
     input.value = '';
     if (!file) return;
     setPhotoError(null);
-
-    if (!file.type.startsWith('image/')) {
-      const msg = 'Selecione um arquivo de imagem válido (JPG, PNG, WebP).';
-      setPhotoError(msg);
-      toast.error(msg);
-      return;
-    }
+    setIsProcessing(true);
 
     try {
-      const dataUrl = await compressImageFile(file);
-      // Protege contra estouro do limite de ~5MB do localStorage
-      const approxCurrentBytes =
-        typeof localStorage !== 'undefined'
-          ? (localStorage.getItem('ironpulse-storage-v3')?.length ?? 0) * 2
-          : 0;
-      const incomingBytes = dataUrl.length * 2;
-      if (approxCurrentBytes + incomingBytes > 4_200_000) {
-        const msg =
-          'Armazenamento local quase cheio. Exclua fotos antigas ou faça um backup antes de adicionar novas fotos.';
-        setPhotoError(msg);
-        toast.error(msg);
-        return;
+      const compressed = await compressProgressPhotoFile(file);
+
+      // No modo local sem conta, protege contra estouro do limite de ~5MB do localStorage
+      if (authMode !== 'authenticated') {
+        const approxCurrentBytes =
+          typeof localStorage !== 'undefined'
+            ? (localStorage.getItem('ironpulse-storage-v3')?.length ?? 0) * 2
+            : 0;
+        const incomingBytes = compressed.dataUrl.length * 2;
+        if (approxCurrentBytes + incomingBytes > 4_200_000) {
+          const msg =
+            'Armazenamento local quase cheio. Exclua fotos antigas, faça um backup ou crie uma conta na nuvem.';
+          setPhotoError(msg);
+          toast.error(msg);
+          return;
+        }
       }
 
       const latestWeight =
         measurements[measurements.length - 1]?.weightKg || 0;
-      addProgressPhoto({
-        date: new Date().toISOString().slice(0, 10),
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const created = addProgressPhoto({
+        date: dateStr,
         weightKg: latestWeight,
         caption: 'Registro de Progresso',
         pose: 'Frente',
-        dataUrl,
+        dataUrl: compressed.dataUrl,
       });
-      toast.success('Foto de progresso adicionada!');
-    } catch {
-      const msg = 'Não foi possível processar esta imagem. Tente outra foto.';
+
+      if (authMode === 'authenticated') {
+        useAuthSyncStore.getState().enqueuePhotoUpload({
+          id: created.id,
+          date: created.date,
+          weightKg: created.weightKg,
+          caption: created.caption,
+          pose: created.pose,
+          dataUrl: compressed.dataUrl,
+          mimeType: compressed.mimeType,
+          updatedAt: new Date().toISOString(),
+        });
+        toast.success('Foto adicionada e enviada para sincronização segura!');
+      } else {
+        toast.success('Foto de progresso adicionada!');
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível processar esta imagem. Tente outra foto.';
       setPhotoError(msg);
       toast.error(msg);
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -133,14 +114,16 @@ export function ProgressPhotosTab() {
         <div className="shrink-0">
           <Button
             onClick={() => fileInputRef.current?.click()}
+            disabled={isProcessing}
             className="rounded-full min-h-[44px] px-4 text-xs w-full sm:w-auto"
           >
-            <Camera className="size-4" /> Adicionar Foto
+            <Camera className="size-4" />{' '}
+            {isProcessing ? 'Processando...' : 'Adicionar Foto'}
           </Button>
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             onChange={handlePhotoUpload}
             aria-label="Selecionar foto de progresso"
             className="sr-only"

@@ -43,7 +43,13 @@ import {
   resolveUserSettings,
   RestoreMode,
 } from '@/lib/backup';
+import { applyWorkoutPull } from '@/lib/sync-engine';
+import {
+  registerSyncStoreAdapters,
+  useAuthSyncStore,
+} from '@/store/useAuthSyncStore';
 import { useNutritionStore } from '@/store/useNutritionStore';
+import type { SyncOperation, SyncPullResponse } from '@/types/sync';
 
 const RESTORE_UNDO_KEY = 'ironpulse-restore-undo';
 
@@ -159,8 +165,11 @@ interface WorkoutStoreState {
   // Actions — Body Measurements & Photos
   addBodyMeasurement: (entry: Omit<BodyMeasurementEntry, 'id'>) => void;
   deleteBodyMeasurement: (id: string) => void;
-  addProgressPhoto: (photo: Omit<ProgressPhoto, 'id'>) => void;
+  addProgressPhoto: (
+    photo: Omit<ProgressPhoto, 'id'> & { id?: string }
+  ) => ProgressPhoto;
   deleteProgressPhoto: (id: string) => void;
+  replaceProgressPhotoUrl: (photoId: string, remoteUrl: string) => void;
 
   // Actions — Settings
   updateSettings: (updates: Partial<UserSettings>) => void;
@@ -172,6 +181,10 @@ interface WorkoutStoreState {
   restoreBackup: (data: BackupData, mode: RestoreMode) => void;
   undoLastRestore: () => boolean;
   hasRestoreUndo: () => boolean;
+
+  // Cloud Sync & Logout
+  applyCloudPull: (pull: SyncPullResponse, pendingOps?: SyncOperation[]) => void;
+  resetForLogout: () => void;
 }
 
 const uid = (prefix = 'id') =>
@@ -778,6 +791,27 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
 
         cancelRestNotification();
 
+        const sync = useAuthSyncStore.getState();
+        sync.enqueueMutation(
+          'workout_session',
+          savedSession.id,
+          'upsert',
+          savedSession
+        );
+        if (updateOriginalRoutine && current.routineId) {
+          const updatedRoutine = updatedRoutines.find(
+            (r) => r.id === current.routineId
+          );
+          if (updatedRoutine) {
+            sync.enqueueMutation(
+              'routine',
+              updatedRoutine.id,
+              'upsert',
+              updatedRoutine
+            );
+          }
+        }
+
         return savedSession;
       },
 
@@ -884,40 +918,63 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       // Routines & Folders
       createFolder: (name) => {
         const folders = get().folders;
+        const newFolder: RoutineFolder = {
+          id: uid('folder'),
+          name,
+          order: folders.length + 1,
+        };
         set({
-          folders: [
-            ...folders,
-            { id: uid('folder'), name, order: folders.length + 1 },
-          ],
+          folders: [...folders, newFolder],
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('routine_folder', newFolder.id, 'upsert', newFolder);
       },
 
       deleteFolder: (folderId) => {
+        const affectedRoutines = get()
+          .routines.filter((r) => r.folderId === folderId)
+          .map((r) => ({
+            ...r,
+            folderId: null,
+            updatedAt: new Date().toISOString(),
+          }));
+        const affectedMap = new Map(affectedRoutines.map((r) => [r.id, r]));
         set({
           folders: get().folders.filter((f) => f.id !== folderId),
-          routines: get().routines.map((r) =>
-            r.folderId === folderId ? { ...r, folderId: null } : r
-          ),
+          routines: get().routines.map((r) => affectedMap.get(r.id) ?? r),
         });
+        const sync = useAuthSyncStore.getState();
+        sync.enqueueMutation('routine_folder', folderId, 'delete');
+        for (const r of affectedRoutines) {
+          sync.enqueueMutation('routine', r.id, 'upsert', r);
+        }
       },
 
       saveRoutine: (routineInput) => {
         const routines = get().routines;
         if (routineInput.id) {
+          let updatedRoutine: Routine | null = null;
           set({
-            routines: routines.map((r) =>
-              r.id === routineInput.id
-                ? {
-                    ...r,
-                    title: routineInput.title,
-                    description: routineInput.description,
-                    folderId: routineInput.folderId,
-                    exercises: routineInput.exercises,
-                    updatedAt: new Date().toISOString(),
-                  }
-                : r
-            ),
+            routines: routines.map((r) => {
+              if (r.id !== routineInput.id) return r;
+              updatedRoutine = {
+                ...r,
+                title: routineInput.title,
+                description: routineInput.description,
+                folderId: routineInput.folderId,
+                exercises: routineInput.exercises,
+                updatedAt: new Date().toISOString(),
+              };
+              return updatedRoutine;
+            }),
           });
+          if (updatedRoutine) {
+            const saved = updatedRoutine as Routine;
+            useAuthSyncStore
+              .getState()
+              .enqueueMutation('routine', saved.id, 'upsert', saved);
+          }
         } else {
           const newRoutine: Routine = {
             id: uid('routine'),
@@ -928,6 +985,9 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             updatedAt: new Date().toISOString(),
           };
           set({ routines: [newRoutine, ...routines] });
+          useAuthSyncStore
+            .getState()
+            .enqueueMutation('routine', newRoutine.id, 'upsert', newRoutine);
         }
       },
 
@@ -951,10 +1011,16 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           })),
         };
         set({ routines: [copy, ...get().routines] });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('routine', copy.id, 'upsert', copy);
       },
 
       deleteRoutine: (routineId) => {
         set({ routines: get().routines.filter((r) => r.id !== routineId) });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('routine', routineId, 'delete');
       },
 
       importSharedPayload: (payload, options) => {
@@ -962,11 +1028,12 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         const existingExercises = [...state.exercises];
         const existingExIds = new Set(existingExercises.map((e) => e.id));
 
+        const addedCustomExercises: Exercise[] = [];
         // 1. Importa exercícios personalizados que ainda não existam na biblioteca local
         if (payload.ce && payload.ce.length > 0) {
           for (const ce of payload.ce) {
             if (!existingExIds.has(ce.id)) {
-              existingExercises.unshift({
+              const customEx: Exercise = {
                 id: ce.id,
                 title: ce.t,
                 primaryMuscle: ce.pm,
@@ -976,7 +1043,9 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
                 instructions: ce.in || [],
                 gifUrl: ce.gif,
                 isCustom: true,
-              });
+              };
+              existingExercises.unshift(customEx);
+              addedCustomExercises.push(customEx);
               existingExIds.add(ce.id);
             }
           }
@@ -986,14 +1055,16 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         let targetFolderId: string | null =
           options?.targetFolderId !== undefined ? options.targetFolderId : null;
         const nextFolders = [...state.folders];
+        let createdFolder: RoutineFolder | null = null;
 
         if (payload.k === 'folder') {
           const newFolderId = uid('folder');
-          nextFolders.push({
+          createdFolder = {
             id: newFolderId,
             name: payload.fn || 'Pasta Importada',
             order: nextFolders.length + 1,
-          });
+          };
+          nextFolders.push(createdFolder);
           targetFolderId = newFolderId;
         }
 
@@ -1033,6 +1104,22 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           routines: [...importedRoutines, ...state.routines],
         });
 
+        const sync = useAuthSyncStore.getState();
+        for (const ex of addedCustomExercises) {
+          sync.enqueueMutation('custom_exercise', ex.id, 'upsert', ex);
+        }
+        if (createdFolder) {
+          sync.enqueueMutation(
+            'routine_folder',
+            createdFolder.id,
+            'upsert',
+            createdFolder
+          );
+        }
+        for (const routine of importedRoutines) {
+          sync.enqueueMutation('routine', routine.id, 'upsert', routine);
+        }
+
         // 4. Se o usuário clicou em "Importar e Iniciar Treino Agora"
         if (options?.startImmediately && importedRoutines[0]) {
           get().startRoutineWorkout(importedRoutines[0].id);
@@ -1047,6 +1134,9 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           isCustom: true,
         };
         set({ exercises: [newEx, ...get().exercises] });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('custom_exercise', newEx.id, 'upsert', newEx);
         return newEx;
       },
 
@@ -1096,6 +1186,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       },
 
       deleteExercise: (exerciseId) => {
+        const existing = get().exercises.find((e) => e.id === exerciseId);
         const deleted = get().deletedExerciseIds;
         set({
           exercises: get().exercises.filter((e) => e.id !== exerciseId),
@@ -1103,6 +1194,11 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             ? deleted
             : [...deleted, exerciseId],
         });
+        const sync = useAuthSyncStore.getState();
+        if (existing?.isCustom) {
+          sync.enqueueMutation('custom_exercise', exerciseId, 'delete');
+        }
+        sync.enqueuePreferencesSnapshot();
       },
 
       // Workout History
@@ -1110,6 +1206,9 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         set({
           workoutHistory: get().workoutHistory.filter((w) => w.id !== sessionId),
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('workout_session', sessionId, 'delete');
       },
 
       saveWorkoutSessionAsRoutine: (sessionId) => {
@@ -1133,6 +1232,9 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           })),
         };
         set({ routines: [newRoutine, ...get().routines] });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('routine', newRoutine.id, 'upsert', newRoutine);
       },
 
       // Measurements & Photos
@@ -1142,30 +1244,50 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           a.date.localeCompare(b.date)
         );
         set({ measurements: sorted });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('body_measurement', newItem.id, 'upsert', newItem);
       },
 
       deleteBodyMeasurement: (id) => {
         set({ measurements: get().measurements.filter((m) => m.id !== id) });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('body_measurement', id, 'delete');
       },
 
       addProgressPhoto: (photo) => {
+        const created: ProgressPhoto = {
+          ...photo,
+          id: photo.id || uid('photo'),
+        };
         set({
-          progressPhotos: [
-            { ...photo, id: uid('photo') },
-            ...get().progressPhotos,
-          ],
+          progressPhotos: [created, ...get().progressPhotos],
         });
+        return created;
       },
 
       deleteProgressPhoto: (id) => {
         set({
           progressPhotos: get().progressPhotos.filter((p) => p.id !== id),
         });
+        const sync = useAuthSyncStore.getState();
+        sync.removePendingPhoto(id);
+        sync.enqueueMutation('progress_photo', id, 'delete');
+      },
+
+      replaceProgressPhotoUrl: (photoId, remoteUrl) => {
+        set({
+          progressPhotos: get().progressPhotos.map((p) =>
+            p.id === photoId ? { ...p, dataUrl: remoteUrl } : p
+          ),
+        });
       },
 
       updateSettings: (updates) => {
         const next = resolveUserSettings({ ...get().settings, ...updates });
         set({ settings: next });
+        useAuthSyncStore.getState().enqueuePreferencesSnapshot();
       },
 
       clearAllData: () => {
@@ -1182,6 +1304,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           settings: INITIAL_USER_SETTINGS,
         });
         useNutritionStore.getState().clearNutritionData();
+        void useAuthSyncStore.getState().syncFullSnapshotToCloud('replace');
       },
 
       markBackupDone: () => {
@@ -1252,6 +1375,8 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
               .getState()
               .restoreNutritionData(data.nutrition, mode);
           }
+
+          void useAuthSyncStore.getState().syncFullSnapshotToCloud(mode);
         } catch (err) {
           const { nutrition: rollbackNutrition, ...workoutSnapshot } = snapshot;
           set(workoutSnapshot);
@@ -1283,6 +1408,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
               .restoreNutritionData(savedNutrition, 'replace');
           }
           localStorage.removeItem(RESTORE_UNDO_KEY);
+          void useAuthSyncStore.getState().syncFullSnapshotToCloud('replace');
           return true;
         } catch {
           return false;
@@ -1292,6 +1418,65 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       hasRestoreUndo: () =>
         typeof localStorage !== 'undefined' &&
         localStorage.getItem(RESTORE_UNDO_KEY) !== null,
+
+      applyCloudPull: (pull, pendingOps = []) => {
+        const current = get();
+        const next = applyWorkoutPull(
+          {
+            exercises: current.exercises,
+            deletedExerciseIds: current.deletedExerciseIds,
+            folders: current.folders,
+            routines: current.routines,
+            workoutHistory: current.workoutHistory,
+            measurements: current.measurements,
+            progressPhotos: current.progressPhotos,
+            settings: current.settings,
+          },
+          pull,
+          pendingOps
+        );
+        set({
+          exercises: next.exercises,
+          deletedExerciseIds: next.deletedExerciseIds,
+          folders: next.folders,
+          routines: next.routines,
+          workoutHistory: next.workoutHistory,
+          measurements: next.measurements,
+          progressPhotos: next.progressPhotos,
+          settings: next.settings,
+        });
+      },
+
+      resetForLogout: () => {
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.removeItem(RESTORE_UNDO_KEY);
+          } catch {
+            // ignore storage errors
+          }
+        }
+        cancelRestNotification();
+        set({
+          exercises: INITIAL_EXERCISES,
+          deletedExerciseIds: [],
+          folders: [],
+          routines: [],
+          workoutHistory: [],
+          activeWorkout: null,
+          pendingWorkoutReplace: null,
+          restTimer: {
+            isActive: false,
+            totalSeconds: 90,
+            remainingSeconds: 0,
+            endTime: null,
+          },
+          lastFinishedWorkout: null,
+          measurements: [],
+          progressPhotos: [],
+          settings: INITIAL_USER_SETTINGS,
+          lastBackupAt: null,
+        });
+      },
     }),
     {
       name: 'ironpulse-storage-v3',
@@ -1352,3 +1537,44 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
     }
   )
 );
+
+registerSyncStoreAdapters({
+  getWorkoutSnapshot: () => {
+    const s = useWorkoutStore.getState();
+    return {
+      exercises: s.exercises,
+      deletedExerciseIds: s.deletedExerciseIds,
+      folders: s.folders,
+      routines: s.routines,
+      workoutHistory: s.workoutHistory,
+      measurements: s.measurements,
+      progressPhotos: s.progressPhotos,
+      settings: s.settings,
+    };
+  },
+  getNutritionSnapshot: () => {
+    const s = useNutritionStore.getState();
+    return {
+      customFoods: s.customFoods,
+      foodLogs: s.foodLogs,
+      waterByDate: s.waterByDate,
+      savedMeals: s.savedMeals,
+      profile: s.profile,
+      goals: s.goals,
+      nutritionAIReportPrompt: s.nutritionAIReportPrompt,
+    };
+  },
+  applyPull: (pull, pendingOps) => {
+    useWorkoutStore.getState().applyCloudPull(pull, pendingOps);
+    useNutritionStore.getState().applyCloudPull(pull, pendingOps);
+  },
+  replacePhotoUrl: (photoId, remoteUrl) => {
+    useWorkoutStore.getState().replaceProgressPhotoUrl(photoId, remoteUrl);
+  },
+  resetWorkoutForLogout: () => {
+    useWorkoutStore.getState().resetForLogout();
+  },
+  resetNutritionForLogout: () => {
+    useNutritionStore.getState().resetForLogout();
+  },
+});

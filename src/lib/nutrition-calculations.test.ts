@@ -32,6 +32,7 @@ import { FOODS_SEED_BR } from '@/data/foods-seed-br';
 import { INITIAL_EXERCISES, INITIAL_USER_SETTINGS } from '@/data/initial-data';
 import { useNutritionStore } from '@/store/useNutritionStore';
 import { useWorkoutStore } from '@/store/useWorkoutStore';
+import { useAuthSyncStore } from '@/store/useAuthSyncStore';
 import { NutritionProfile } from '@/types/nutrition';
 import { WorkoutSession } from '@/types/workout';
 import { NutritionView } from '@/components/nutrition/NutritionView';
@@ -600,6 +601,7 @@ describe('Módulo de Nutrição IronPulse', () => {
   });
 
   it('renderiza NutritionView, modais e barra de 5 abas sem erros de SSR', () => {
+    useAuthSyncStore.getState().enterGuestMode();
     const syncInitialStates = () => {
       Object.assign(
         useWorkoutStore.getInitialState(),
@@ -608,6 +610,10 @@ describe('Módulo de Nutrição IronPulse', () => {
       Object.assign(
         useNutritionStore.getInitialState(),
         useNutritionStore.getState()
+      );
+      Object.assign(
+        useAuthSyncStore.getInitialState(),
+        useAuthSyncStore.getState()
       );
     };
 

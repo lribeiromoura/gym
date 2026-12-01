@@ -19,6 +19,9 @@ import {
   calculateFoodEntryMacros,
   calculateRecommendedGoals,
 } from '@/lib/nutrition-calculations';
+import { applyNutritionPull } from '@/lib/sync-engine';
+import { useAuthSyncStore } from '@/store/useAuthSyncStore';
+import type { SyncOperation, SyncPullResponse } from '@/types/sync';
 
 const MAX_CACHED_ONLINE_FOODS = 200;
 const MAX_RECENT_FOOD_IDS = 30;
@@ -193,6 +196,8 @@ export interface NutritionStoreState {
     data: Partial<NutritionBackupData> | undefined,
     mode: 'replace' | 'merge'
   ) => void;
+  applyCloudPull: (pull: SyncPullResponse, pendingOps?: SyncOperation[]) => void;
+  resetForLogout: () => void;
 }
 
 const findFoodInCatalog = (
@@ -268,6 +273,10 @@ export const useNutritionStore = create<NutritionStoreState>()(
           cachedOnlineFoods: nextCached,
         });
 
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('food_log', entry.id, 'upsert', entry);
+
         return entry;
       },
 
@@ -328,12 +337,21 @@ export const useNutritionStore = create<NutritionStoreState>()(
         });
 
         set({ foodLogs: nextLogs });
+        const updatedEntry = nextLogs.find((e) => e.id === entryId);
+        if (updatedEntry) {
+          useAuthSyncStore
+            .getState()
+            .enqueueMutation('food_log', updatedEntry.id, 'upsert', updatedEntry);
+        }
       },
 
       deleteFoodLog: (entryId) => {
         set({
           foodLogs: get().foodLogs.filter((e) => e.id !== entryId),
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('food_log', entryId, 'delete');
       },
 
       copyMealFromDate: (fromDate, toDate, mealSlot) => {
@@ -354,6 +372,10 @@ export const useNutritionStore = create<NutritionStoreState>()(
         set({
           foodLogs: [...state.foodLogs, ...copied],
         });
+        const sync = useAuthSyncStore.getState();
+        for (const entry of copied) {
+          sync.enqueueMutation('food_log', entry.id, 'upsert', entry);
+        }
         return copied.length;
       },
 
@@ -366,6 +388,9 @@ export const useNutritionStore = create<NutritionStoreState>()(
             [date]: next,
           },
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('water_log', date, 'upsert', { date, waterMl: next });
       },
 
       setWater: (date, ml) => {
@@ -376,6 +401,9 @@ export const useNutritionStore = create<NutritionStoreState>()(
             [date]: next,
           },
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('water_log', date, 'upsert', { date, waterMl: next });
       },
 
       addCustomFood: (foodData) => {
@@ -387,6 +415,9 @@ export const useNutritionStore = create<NutritionStoreState>()(
         set({
           customFoods: [created, ...get().customFoods],
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('custom_food', created.id, 'upsert', created);
         return created;
       },
 
@@ -395,6 +426,9 @@ export const useNutritionStore = create<NutritionStoreState>()(
           customFoods: get().customFoods.filter((f) => f.id !== foodId),
           recentFoodIds: get().recentFoodIds.filter((id) => id !== foodId),
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('custom_food', foodId, 'delete');
       },
 
       cacheOnlineFoods: (foods) => {
@@ -446,6 +480,9 @@ export const useNutritionStore = create<NutritionStoreState>()(
         set({
           savedMeals: [meal, ...get().savedMeals],
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('saved_meal', meal.id, 'upsert', meal);
         return meal;
       },
 
@@ -465,6 +502,9 @@ export const useNutritionStore = create<NutritionStoreState>()(
                 m.id === existing.id ? updated : m
               ),
             });
+            useAuthSyncStore
+              .getState()
+              .enqueueMutation('saved_meal', updated.id, 'upsert', updated);
             return updated;
           }
         }
@@ -477,25 +517,36 @@ export const useNutritionStore = create<NutritionStoreState>()(
         set({
           savedMeals: [created, ...get().savedMeals],
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('saved_meal', created.id, 'upsert', created);
         return created;
       },
 
       renameSavedMeal: (mealId, name) => {
         const clean = name.trim();
         if (!clean) return;
-        set({
-          savedMeals: get().savedMeals.map((m) =>
-            m.id === mealId
-              ? { ...m, name: clean, updatedAt: new Date().toISOString() }
-              : m
-          ),
-        });
+        const nextMeals = get().savedMeals.map((m) =>
+          m.id === mealId
+            ? { ...m, name: clean, updatedAt: new Date().toISOString() }
+            : m
+        );
+        set({ savedMeals: nextMeals });
+        const renamed = nextMeals.find((m) => m.id === mealId);
+        if (renamed) {
+          useAuthSyncStore
+            .getState()
+            .enqueueMutation('saved_meal', renamed.id, 'upsert', renamed);
+        }
       },
 
       deleteSavedMeal: (mealId) => {
         set({
           savedMeals: get().savedMeals.filter((m) => m.id !== mealId),
         });
+        useAuthSyncStore
+          .getState()
+          .enqueueMutation('saved_meal', mealId, 'delete');
       },
 
       logSavedMeal: (mealId, date, mealSlot) => {
@@ -526,6 +577,10 @@ export const useNutritionStore = create<NutritionStoreState>()(
         set({
           foodLogs: [...get().foodLogs, ...newEntries],
         });
+        const sync = useAuthSyncStore.getState();
+        for (const entry of newEntries) {
+          sync.enqueueMutation('food_log', entry.id, 'upsert', entry);
+        }
         return newEntries.length;
       },
 
@@ -542,6 +597,7 @@ export const useNutritionStore = create<NutritionStoreState>()(
           profile: nextProfile,
           goals: nextGoals,
         });
+        useAuthSyncStore.getState().enqueuePreferencesSnapshot();
       },
 
       updateGoals: (updates) => {
@@ -554,10 +610,12 @@ export const useNutritionStore = create<NutritionStoreState>()(
           current.profile
         );
         set({ goals: nextGoals });
+        useAuthSyncStore.getState().enqueuePreferencesSnapshot();
       },
 
       setNutritionAIReportPrompt: (prompt) => {
         set({ nutritionAIReportPrompt: prompt });
+        useAuthSyncStore.getState().enqueuePreferencesSnapshot();
       },
 
       getNutritionBackupData: () => {
@@ -617,8 +675,12 @@ export const useNutritionStore = create<NutritionStoreState>()(
         } else {
           const mergedWater: Record<string, number> = { ...current.waterByDate };
           for (const [dateKey, ml] of Object.entries(incomingWater)) {
-            if (mergedWater[dateKey] === undefined && typeof ml === 'number') {
-              mergedWater[dateKey] = Math.max(0, Math.round(ml));
+            if (typeof ml === 'number' && Number.isFinite(ml)) {
+              const incomingVal = Math.max(0, Math.round(ml));
+              mergedWater[dateKey] = Math.max(
+                mergedWater[dateKey] ?? 0,
+                incomingVal
+              );
             }
           }
           set({
@@ -628,6 +690,46 @@ export const useNutritionStore = create<NutritionStoreState>()(
             waterByDate: mergedWater,
           });
         }
+      },
+
+      applyCloudPull: (pull, pendingOps = []) => {
+        const current = get();
+        const next = applyNutritionPull(
+          {
+            customFoods: current.customFoods,
+            foodLogs: current.foodLogs,
+            waterByDate: current.waterByDate,
+            savedMeals: current.savedMeals,
+            profile: current.profile,
+            goals: current.goals,
+            nutritionAIReportPrompt: current.nutritionAIReportPrompt,
+          },
+          pull,
+          pendingOps
+        );
+        set({
+          customFoods: next.customFoods,
+          foodLogs: next.foodLogs,
+          waterByDate: next.waterByDate,
+          savedMeals: next.savedMeals,
+          profile: next.profile,
+          goals: next.goals,
+          nutritionAIReportPrompt: next.nutritionAIReportPrompt,
+        });
+      },
+
+      resetForLogout: () => {
+        set({
+          customFoods: [],
+          cachedOnlineFoods: [],
+          recentFoodIds: [],
+          foodLogs: [],
+          waterByDate: {},
+          savedMeals: [],
+          profile: INITIAL_NUTRITION_PROFILE,
+          goals: INITIAL_NUTRITION_GOALS,
+          nutritionAIReportPrompt: undefined,
+        });
       },
     }),
     {
