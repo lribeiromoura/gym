@@ -119,7 +119,7 @@ export function ProfileAnalyticsView() {
   };
 
   return (
-    <div className="space-y-6 pb-28">
+    <div className="space-y-6">
       {/* Header do Perfil com Edição Direta do Nome & KPIs Globais */}
       <Card className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4 flex-1 min-w-0">
@@ -222,9 +222,7 @@ export function ProfileAnalyticsView() {
             <span className="text-lg font-extrabold text-amber-600 dark:text-amber-400 tabular-nums block leading-tight">
               {totalStats.totalPRs}
             </span>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              Recordes (PRs)
-            </p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Recordes</p>
           </Card>
         </div>
       </Card>

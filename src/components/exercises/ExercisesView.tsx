@@ -74,6 +74,7 @@ export function ExercisesView() {
     return map;
   }, [workoutHistory]);
 
+  const [loadedGifIds, setLoadedGifIds] = useState<Record<string, boolean>>({});
   const [failedGifIds, setFailedGifIds] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | 'all'>(
@@ -190,7 +191,7 @@ export function ExercisesView() {
   };
 
   return (
-    <div className="space-y-5 pb-28">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -270,9 +271,9 @@ export function ExercisesView() {
           <div className="space-y-1.5">
             <Label
               htmlFor="exercise-filter-muscle"
-              className="text-[11px] gap-1"
+              className="text-xs font-semibold normal-case tracking-normal gap-1.5"
             >
-              <Filter className="size-3 text-primary" />
+              <Filter className="size-3.5 text-blue-600 dark:text-blue-400" />
               Grupo Muscular
             </Label>
             <Select
@@ -298,9 +299,9 @@ export function ExercisesView() {
           <div className="space-y-1.5">
             <Label
               htmlFor="exercise-filter-equipment"
-              className="text-[11px] gap-1"
+              className="text-xs font-semibold normal-case tracking-normal gap-1.5"
             >
-              <Dumbbell className="size-3 text-primary" />
+              <Dumbbell className="size-3.5 text-blue-600 dark:text-blue-400" />
               Equipamento
             </Label>
             <Select
@@ -360,27 +361,33 @@ export function ExercisesView() {
                 className="group hover:bg-secondary/50 hover:border-primary/40 p-3.5 flex items-center justify-between gap-2.5 cursor-pointer transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="size-12 rounded-full bg-secondary border border-border flex items-center justify-center text-primary shrink-0 overflow-hidden">
-                    {ex.gifUrl && !failedGifIds[ex.id] ? (
+                  <div className="relative size-12 rounded-full bg-secondary border border-border flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0 overflow-hidden">
+                    <Dumbbell className="size-5" aria-hidden="true" />
+                    {ex.gifUrl && !failedGifIds[ex.id] && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={ex.gifUrl}
                         alt={ex.title}
                         loading="lazy"
+                        onLoad={() =>
+                          setLoadedGifIds((prev) =>
+                            prev[ex.id] ? prev : { ...prev, [ex.id]: true }
+                          )
+                        }
                         onError={() =>
                           setFailedGifIds((prev) => ({
                             ...prev,
                             [ex.id]: true,
                           }))
                         }
-                        className="size-full object-cover"
+                        className={`absolute inset-0 size-full object-cover bg-white transition-opacity duration-200 ${
+                          loadedGifIds[ex.id] ? 'opacity-100' : 'opacity-0'
+                        }`}
                       />
-                    ) : (
-                      <Dumbbell className="size-5" />
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-bold text-foreground text-[15px] leading-snug line-clamp-2 group-hover:text-primary transition-colors">
+                    <h3 className="font-bold text-foreground text-[15px] leading-snug line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                       {ex.title}
                     </h3>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1.5">

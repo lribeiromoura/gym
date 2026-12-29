@@ -212,12 +212,12 @@ export function NutritionView() {
   ];
 
   return (
-    <div className="space-y-5 pb-28">
+    <div className="space-y-5">
       {/* ==================== CABEÇALHO + ATALHOS ==================== */}
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
+      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+        <div className="min-w-0">
           <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-foreground">
-            <Utensils className="size-6 text-blue-600 dark:text-blue-400" />
+            <Utensils className="size-6 text-blue-600 dark:text-blue-400 shrink-0" />
             Nutrição
           </h1>
           <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
@@ -230,11 +230,11 @@ export function NutritionView() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             variant="outline"
             onClick={() => openScannerForSlot('snacks')}
-            className="border-primary/30 bg-primary/10 px-3.5 text-xs text-blue-700 hover:bg-primary/20 dark:text-blue-400"
+            className="border-primary/30 bg-primary/10 px-3 text-xs text-blue-700 hover:bg-primary/20 dark:text-blue-400"
           >
             <ScanBarcode className="size-4" />
             <span>Código de Barras</span>
@@ -243,7 +243,7 @@ export function NutritionView() {
           <Button
             variant="outline"
             onClick={() => setShowSavedMealsModal(true)}
-            className="px-3.5 text-xs"
+            className="px-3 text-xs"
           >
             <Bookmark className="size-4 text-blue-600 dark:text-blue-400" />
             <span>
@@ -254,7 +254,7 @@ export function NutritionView() {
           <Button
             variant="outline"
             onClick={() => setShowGoalsModal(true)}
-            className="px-3.5 text-xs"
+            className="px-3 text-xs"
           >
             <Calculator className="size-4 text-blue-600 dark:text-blue-400" />
             <span>Metas &amp; TMB</span>
@@ -263,7 +263,7 @@ export function NutritionView() {
           <Button
             variant="outline"
             onClick={() => setShowAIReportModal(true)}
-            className="border-emerald-500/30 bg-emerald-500/15 px-3.5 text-xs text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400"
+            className="border-emerald-500/30 bg-emerald-500/15 px-3 text-xs text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400"
           >
             <Sparkles className="size-4" />
             <span>Relatório IA</span>
@@ -481,9 +481,10 @@ export function NutritionView() {
               <Plus className="size-3.5" /> 250ml
             </Button>
             <Button
+              variant="outline"
               aria-label="Adicionar 500 ml de água"
               onClick={() => adjustWater(selectedDate, 500)}
-              className="px-2 text-xs font-extrabold"
+              className="border-sky-500/40 bg-sky-500/20 px-2 text-xs font-extrabold text-sky-800 hover:bg-sky-500/30 dark:text-sky-300"
             >
               <Plus className="size-3.5" /> 500ml
             </Button>

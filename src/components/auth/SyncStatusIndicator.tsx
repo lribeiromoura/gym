@@ -100,7 +100,7 @@ export function SyncStatusIndicator({
         aria-live="polite"
         title={resolvedState === 'error' ? errorTooltip : undefined}
         className={cn(
-          'inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground shadow-xs',
+          'inline-flex max-w-full items-center gap-1 sm:gap-1.5 rounded-full border border-border bg-card px-2 sm:px-2.5 py-1 text-xs font-semibold text-foreground shadow-xs',
           className
         )}
       >
@@ -110,15 +110,20 @@ export function SyncStatusIndicator({
               className="size-3.5 shrink-0 text-muted-foreground"
               aria-hidden="true"
             />
-            <span className="truncate text-muted-foreground">Modo local</span>
+            <span className="hidden sm:inline truncate text-muted-foreground">
+              Modo local
+            </span>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={onOpenAuth}
-              className="h-7 min-h-7 rounded-full px-2 text-[11px] font-bold text-primary hover:text-primary"
+              aria-label="Modo local — Salvar na nuvem"
+              title="Modo local — Salvar na nuvem"
+              className="h-7 min-h-7 rounded-full px-1.5 sm:px-2 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
             >
-              Salvar na nuvem
+              <span className="sm:hidden">Nuvem</span>
+              <span className="hidden sm:inline">Salvar na nuvem</span>
             </Button>
           </>
         )}
@@ -126,7 +131,7 @@ export function SyncStatusIndicator({
         {resolvedState === 'syncing' && (
           <>
             <RefreshCw
-              className="size-3.5 shrink-0 animate-spin text-primary"
+              className="size-3.5 shrink-0 animate-spin text-blue-600 dark:text-blue-400"
               aria-hidden="true"
             />
             <span className="truncate text-foreground">Sincronizando...</span>
@@ -244,7 +249,7 @@ export function SyncStatusIndicator({
             variant="outline"
             size="sm"
             onClick={onOpenAuth}
-            className="w-full justify-center text-primary hover:text-primary"
+            className="w-full justify-center text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
           >
             Salvar na nuvem
           </Button>
@@ -254,7 +259,7 @@ export function SyncStatusIndicator({
       {resolvedState === 'syncing' && (
         <div className="flex items-start gap-2.5">
           <RefreshCw
-            className="mt-0.5 size-4 shrink-0 animate-spin text-primary"
+            className="mt-0.5 size-4 shrink-0 animate-spin text-blue-600 dark:text-blue-400"
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1">

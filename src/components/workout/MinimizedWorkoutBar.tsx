@@ -28,7 +28,7 @@ export function MinimizedWorkoutBar({
 }: MinimizedWorkoutBarProps) {
   return (
     <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-4 inset-x-0 md:left-72 md:right-6 z-40 px-2 md:px-0">
-      <div className="bg-card/95 backdrop-blur-md text-card-foreground border border-border border-t-2 border-t-primary rounded-2xl px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-3">
+      <div className="md:max-w-2xl md:mx-auto bg-card/95 backdrop-blur-md text-card-foreground border border-border border-t-2 border-t-primary rounded-2xl px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-3">
         <div
           role="button"
           tabIndex={0}

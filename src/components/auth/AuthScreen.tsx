@@ -240,7 +240,7 @@ export function AuthScreen({
               <h1 className="text-2xl font-black tracking-tight text-foreground leading-none">
                 IRONPULSE
               </h1>
-              <p className="text-[11px] uppercase tracking-widest text-primary font-bold mt-1">
+              <p className="text-xs uppercase tracking-wider text-blue-600 dark:text-blue-400 font-bold mt-1">
                 Workout &amp; Nutrition Tracker
               </p>
             </div>
@@ -473,10 +473,10 @@ export function AuthScreen({
                 size="lg"
                 onClick={onContinueLocal}
                 disabled={isSubmitting}
-                className="w-full"
+                className="w-full h-auto min-h-12 py-2.5 px-4 whitespace-normal text-center leading-snug"
               >
-                <HardDrive className="size-4" aria-hidden="true" />
-                Continuar sem cadastro (modo local)
+                <HardDrive className="size-4 shrink-0" aria-hidden="true" />
+                <span>Continuar sem cadastro (modo local)</span>
               </Button>
               <p className="text-center text-xs text-muted-foreground leading-relaxed">
                 Os dados ficam salvos apenas neste dispositivo. Você poderá

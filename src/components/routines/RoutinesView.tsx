@@ -235,7 +235,7 @@ export function RoutinesView() {
   const unfiledRoutines = routines.filter((r) => !r.folderId);
 
   return (
-    <div className="space-y-5 pb-28">
+    <div className="space-y-5">
       {/* Widget Discreto de Meta Semanal e Ofensiva (Streak) */}
       <Card className="p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -246,15 +246,23 @@ export function RoutinesView() {
               {weeklyStats.weeklyGoal} treinos
             </span>
           </div>
-          <Badge variant="warning" className="py-1 px-2.5">
-            <Trophy className="size-3.5 shrink-0" />
-            <span>
-              {weeklyStats.consecutiveWeeks}{' '}
-              {weeklyStats.consecutiveWeeks === 1
-                ? 'semana na meta'
-                : 'semanas seguidas'}
+          {weeklyStats.consecutiveWeeks > 0 ? (
+            <Badge variant="warning" className="py-1 px-2.5">
+              <Trophy className="size-3.5 shrink-0" />
+              <span>
+                {weeklyStats.consecutiveWeeks}{' '}
+                {weeklyStats.consecutiveWeeks === 1
+                  ? 'semana na meta'
+                  : 'semanas seguidas'}
+              </span>
+            </Badge>
+          ) : (
+            <span className="text-xs font-medium text-muted-foreground">
+              {weeklyStats.workoutsThisWeek === 0
+                ? 'Sem treinos nesta semana'
+                : `Faltam ${Math.max(0, weeklyStats.weeklyGoal - weeklyStats.workoutsThisWeek)} para a meta`}
             </span>
-          </Badge>
+          )}
         </div>
 
         <div className="grid grid-cols-7 gap-1.5">
@@ -267,7 +275,7 @@ export function RoutinesView() {
                   ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
                   : d.isToday
                   ? 'bg-primary/15 border-primary text-blue-700 dark:text-blue-400'
-                  : 'bg-secondary border-border text-muted-foreground'
+                  : 'bg-secondary/60 border-border text-muted-foreground'
               )}
             >
               <span className="text-[11px] font-bold uppercase">{d.label}</span>
@@ -275,9 +283,12 @@ export function RoutinesView() {
                 {d.trained ? (
                   <Check className="size-3.5 stroke-[3]" />
                 ) : d.isToday ? (
-                  '○'
+                  <span
+                    aria-label="Hoje"
+                    className="size-2 rounded-full bg-blue-600 dark:bg-blue-400"
+                  />
                 ) : (
-                  '·'
+                  <span className="text-muted-foreground/50">—</span>
                 )}
               </span>
             </div>

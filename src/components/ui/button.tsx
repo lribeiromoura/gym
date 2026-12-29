@@ -15,7 +15,7 @@ const buttonVariants = cva(
         destructive:
           'bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90',
         'destructive-outline':
-          'border border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20',
+          'border border-destructive/40 bg-destructive/10 text-red-700 dark:text-red-400 hover:bg-destructive/20',
         success:
           'bg-success text-success-foreground shadow-xs hover:bg-success/90',
         outline:

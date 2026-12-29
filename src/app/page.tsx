@@ -227,11 +227,11 @@ export default function IronPulseAppPage() {
               <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-primary-foreground font-black text-sm shadow-md shadow-primary/25">
                 IP
               </div>
-              <div>
-                <span className="text-xl font-black tracking-tight text-foreground">
+              <div className="min-w-0">
+                <span className="text-xl font-black tracking-tight text-foreground leading-none block">
                   IRONPULSE
                 </span>
-                <span className="block text-[10px] uppercase tracking-widest text-blue-600 dark:text-blue-400 font-bold -mt-1">
+                <span className="block text-[10px] uppercase tracking-wider text-blue-600 dark:text-blue-400 font-bold mt-0.5 whitespace-nowrap">
                   Workout Tracker
                 </span>
               </div>
@@ -327,17 +327,17 @@ export default function IronPulseAppPage() {
       </aside>
 
       {/* Top Header Mobile com suporte a Safe Area do iPhone */}
-      <header className="md:hidden sticky top-0 z-30 bg-card/95 backdrop-blur-md border-b border-border px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <header className="md:hidden sticky top-0 z-30 bg-card/95 backdrop-blur-md border-b border-border px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-black text-xs shadow-xs shrink-0">
             IP
           </div>
-          <span className="text-base sm:text-lg font-black tracking-tight text-foreground truncate">
+          <span className="text-sm sm:text-base font-black tracking-tight text-foreground truncate">
             IRONPULSE
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <SyncStatusIndicator
             compact
             mode={authMode}
@@ -352,8 +352,9 @@ export default function IronPulseAppPage() {
           {!activeWorkout && activeTab !== 'workout' && (
             <Button
               variant="default"
+              size="sm"
               onClick={() => startEmptyWorkout('Treino Livre')}
-              className="h-10 px-3 rounded-full text-xs font-bold shadow-xs"
+              className="h-10 px-2.5 rounded-full text-xs font-bold shadow-xs"
             >
               <Play className="w-3.5 h-3.5 fill-current" /> Treinar
             </Button>

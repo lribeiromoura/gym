@@ -436,7 +436,7 @@ export function ActiveWorkoutDrawer() {
   const progressRatio =
     liveStats.totalSets > 0
       ? Math.min(100, (liveStats.completedSets / liveStats.totalSets) * 100)
-      : 8;
+      : 0;
 
   const menuWorkoutExercise = menuWorkoutExerciseId
     ? activeWorkout.exercises.find((e) => e.id === menuWorkoutExerciseId) ??
@@ -505,7 +505,7 @@ export function ActiveWorkoutDrawer() {
 
       {/* Linha de progresso azul fina logo abaixo do header */}
       <Progress
-        value={Math.max(8, progressRatio)}
+        value={progressRatio}
         className="h-[3px] rounded-none shrink-0"
         indicatorClassName="rounded-none"
       />
